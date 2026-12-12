@@ -197,15 +197,25 @@ h2{font:700 13px/1 var(--body);letter-spacing:.12em;text-transform:uppercase;col
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:left .15s}
 .toggle.on .sw{background:var(--accent);border-color:var(--accent)}
 .toggle.on .sw::after{left:21px;background:#fff}
+/* cardio sheet: kind chips, and nothing wider than the phone */
+.kind-grid{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+.kind{all:unset;box-sizing:border-box;cursor:pointer;min-height:40px;padding:0 14px;border-radius:999px;display:inline-flex;align-items:center;font-size:14px;font-weight:600;background:var(--panel2);border:1px solid var(--line);color:var(--muted);max-width:100%}
+.kind.on{background:var(--accent-soft);border-color:var(--accent);color:var(--fg)}
+.kind:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.sheet,.sheet *,.field,.grid2>*{min-width:0;max-width:100%}
+.sheet{overflow-x:hidden}
+.field input{width:100%;min-width:0}
+.field input.date{display:block;height:44px;appearance:none;-webkit-appearance:none}
+.grid2{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
 /* cardio timer (inside a workout, or on its own) */
 .cardio{margin-top:14px;padding:14px}
 .cardio.live{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
 .cv-sel{all:unset;box-sizing:border-box;width:100%;height:40px;padding:0 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:16px;font-weight:600;color:var(--fg);appearance:auto;-webkit-appearance:menulist}
 .cv-time{font:800 44px/1 var(--display);font-variant-numeric:tabular-nums;margin:10px 0}
 .cv-row{display:flex;align-items:center;gap:8px}
-.cv-row .btn{min-height:40px}
+.cv-row .btn{min-height:40px;white-space:nowrap;padding:0 12px}
 .cv-row .btn.good{flex:1}
-.cv-row .in{width:88px;flex:none;height:40px}
+.cv-row .in{width:84px;flex:none;height:40px;padding:0 8px}
 .cv-log{margin-top:14px}
 .cv-log summary{font-size:14px;font-weight:600;color:var(--accent);cursor:pointer;padding:6px 0}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
@@ -828,28 +838,32 @@ function sheetStart(r) {
 
 // The activity the schedule suggests (e.g. "Bike" for "Cardio: 30 min bike"), else a brisk walk.
 const cardioGuess = () => { const sched = scheduleFor(new Date()); return CARDIO.find(c => sched.toLowerCase().includes(c.split(" ")[0].toLowerCase())) || "Brisk walk"; };
-// Start a cardio timer, or a finished session logged by hand. The timer is the main choice; manual entry is folded away.
+// Start a cardio timer (after picking what kind it is), or log a finished session by hand.
 function sheetCardio() {
-  const guess = cardioGuess();
-  sheet(`<h3>Cardio</h3>
-    <div class="field" style="margin-top:10px"><label for="ca">Activity</label><select id="ca">${CARDIO.map(c => `<option ${c === guess ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-    <button class="btn primary block" id="cgo" style="margin-top:12px">▶ Start timer</button>
-    <div class="tiny muted" style="margin:6px 2px 0">Counts up while you train. Add weighted sets to the same workout any time.</div>
-    <details class="cv-log"><summary>Log a session you already did</summary>
-      <div class="grid2"><div class="field"><label for="cm">Minutes</label><input id="cm" inputmode="numeric" value="30"></div><div class="field"><label for="cd">Miles (optional)</label><input id="cd" inputmode="decimal" placeholder="—"></div></div>
-      <div class="field" style="margin-top:8px"><label for="cdate">Date</label><input id="cdate" type="date" value="${ymd(new Date())}"></div>
-      <button class="btn block" id="csave" style="margin-top:10px">Save session</button></details>
-    <button class="btn block" id="cx" style="margin-top:10px">Cancel</button>`, s => {
+  let kind = cardioGuess();
+  const draw = s => {
+    s.innerHTML = `<h3>Cardio</h3>
+      <div class="kick" style="margin-top:12px">What is it?</div>
+      <div class="kind-grid" role="radiogroup" aria-label="Kind of cardio">${CARDIO.map(c => `<button class="kind ${c === kind ? "on" : ""}" data-kind="${esc(c)}" role="radio" aria-checked="${c === kind}">${esc(c)}</button>`).join("")}</div>
+      <button class="btn primary block" id="cgo" style="margin-top:14px">▶ Start timer</button>
+      <div class="tiny muted" style="margin:6px 2px 0">Counts up while you train. Add weighted sets to the same workout any time.</div>
+      <details class="cv-log"><summary>Log a session you already did</summary>
+        <div class="grid2"><div class="field"><label for="cm">Minutes</label><input id="cm" inputmode="numeric" value="30"></div><div class="field"><label for="cd">Miles (optional)</label><input id="cd" inputmode="decimal" placeholder="—"></div></div>
+        <div class="field" style="margin-top:8px"><label for="cdate">Date</label><input id="cdate" class="date" type="date" value="${ymd(new Date())}"></div>
+        <button class="btn block" id="csave" style="margin-top:10px">Save session</button></details>
+      <button class="btn block" id="cx" style="margin-top:10px">Cancel</button>`;
+    s.querySelectorAll("[data-kind]").forEach(b => b.onclick = () => { kind = b.dataset.kind; draw(s); });
     $("#cx", s).onclick = closeSheet;
-    $("#cgo", s).onclick = () => { const act = $("#ca", s).value; closeSheet(); startWorkout(null, null, null, act); };
+    $("#cgo", s).onclick = () => { closeSheet(); startWorkout(null, null, null, kind); };
     $("#csave", s).onclick = () => {
       const min = num($("#cm", s).value); if (!min) { $("#cm", s).focus(); return; }
       const date = $("#cdate", s).value || ymd(new Date()), t = parseYmd(date).getTime() + 12 * 3600e3, isToday = date === ymd(new Date());
-      const w = { id: uid(), kind: "cardio", date, activity: $("#ca", s).value, minutes: min, distance: num($("#cd", s).value) || null, startedAt: isToday ? Date.now() - min * 60e3 : t, endedAt: isToday ? Date.now() : t + min * 60e3, volume: 0, setsDone: 0, prs: [], createdAt: Date.now() };
+      const w = { id: uid(), kind: "cardio", date, activity: kind, minutes: min, distance: num($("#cd", s).value) || null, startedAt: isToday ? Date.now() - min * 60e3 : t, endedAt: isToday ? Date.now() : t + min * 60e3, volume: 0, setsDone: 0, prs: [], createdAt: Date.now() };
       const copied = copyHandoff(w);
       closeSheet(); saveWorkout(w, () => copied.then(ok => toast(ok ? `${w.activity} saved and copied. Tick Workout in your daily note.` : `${w.activity} saved`)));
     };
-  });
+  };
+  sheet("", draw);
 }
 
 function sheetWorkout(id) {
@@ -968,7 +982,7 @@ function drawCardio() {
   box.innerHTML = `<section class="card cardio ${running ? "live" : ""}" aria-label="Cardio timer">
     <select class="cv-sel" id="cvAct" aria-label="Cardio activity">${CARDIO.map(x => `<option ${x === c.activity ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
     <div class="cv-time" id="cvT" role="timer">${mmss(ms / 1000)}</div>
-    <div class="cv-row"><button class="btn ${running ? "" : "good"}" id="cvGo">${running ? "⏸ Pause" : ms ? "▶ Resume" : "▶ Start"}</button><input class="in" id="cvMi" inputmode="decimal" placeholder="Miles" value="${esc(c.miles || "")}" aria-label="Miles (optional)"><button class="btn sm danger" id="cvRm">Remove</button></div>
+    <div class="cv-row"><button class="btn ${running ? "" : "good"}" id="cvGo">${running ? "Pause" : ms ? "Resume" : "Start"}</button><input class="in" id="cvMi" inputmode="decimal" placeholder="Miles" value="${esc(c.miles || "")}" aria-label="Miles (optional)"><button class="btn sm danger" id="cvRm">Remove</button></div>
     <div class="tiny muted" style="margin-top:6px">${running ? "Running. Keeps counting with the screen off." : ms ? "Paused. Finish the workout to save the minutes." : "Tap Start when you begin."}</div>
   </section>`;
   $("#cvAct").onchange = e => { c.activity = e.target.value; saveActive(); };
