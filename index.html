@@ -197,6 +197,17 @@ h2{font:700 13px/1 var(--body);letter-spacing:.12em;text-transform:uppercase;col
 .sw::after{content:"";position:absolute;top:3px;left:3px;width:20px;height:20px;border-radius:50%;background:var(--muted);transition:left .15s}
 .toggle.on .sw{background:var(--accent);border-color:var(--accent)}
 .toggle.on .sw::after{left:21px;background:#fff}
+/* cardio timer (inside a workout, or on its own) */
+.cardio{margin-top:14px;padding:14px}
+.cardio.live{border-color:var(--good);box-shadow:inset 0 0 0 1px var(--good)}
+.cv-sel{all:unset;box-sizing:border-box;width:100%;height:40px;padding:0 10px;border-radius:10px;background:var(--panel2);border:1px solid var(--line);font-size:16px;font-weight:600;color:var(--fg);appearance:auto;-webkit-appearance:menulist}
+.cv-time{font:800 44px/1 var(--display);font-variant-numeric:tabular-nums;margin:10px 0}
+.cv-row{display:flex;align-items:center;gap:8px}
+.cv-row .btn{min-height:40px}
+.cv-row .btn.good{flex:1}
+.cv-row .in{width:88px;flex:none;height:40px}
+.cv-log{margin-top:14px}
+.cv-log summary{font-size:14px;font-weight:600;color:var(--accent);cursor:pointer;padding:6px 0}
 @media (prefers-reduced-motion: reduce){*{transition:none!important;animation:none!important}}
 </style>
 
@@ -577,7 +588,7 @@ function viewToday(v) {
     h += `<div class="big">Rest day</div><div class="muted">Recover today. A 12-minute stretch still counts.</div><button class="btn block" style="margin-top:16px" data-pick>Train anyway</button>`;
   } else {
     h += `<div class="big">${esc(isCardio ? "Cardio" : sched || "Free day")}</div><div class="muted small">${esc(isCardio ? sched.replace(/^[^:]*:\s*/, "") : "Nothing scheduled. Pick a workout or log some cardio.")}</div>
-      <div class="stack" style="margin-top:16px"><button class="btn primary block" data-cardio>Log cardio</button><button class="btn block" data-pick>Start a workout</button></div>`;
+      <div class="stack" style="margin-top:16px"><button class="btn primary block" data-cardio>Start cardio</button><button class="btn block" data-pick>Start a workout</button></div>`;
   }
   h += `</section>`;
 
@@ -605,8 +616,9 @@ function viewToday(v) {
 function woCard(w) {
   const d = parseYmd(w.date), cardio = w.kind === "cardio", loc = w.location ? locById(w.location) : null;
   const sub = cardio ? `${w.minutes} min${w.distance ? ` · ${w.distance} mi` : ""}` : `${mmss((w.endedAt - w.startedAt) / 1000)} · ${w.setsDone || 0} sets · ${fmtN(w.volume || 0)} lb`;
+  const extra = w.cardio ? ` · 🏃 ${w.cardio.activity} ${w.cardio.minutes} min` : "";
   return `<div class="card wo" data-open="${esc(w.id)}" role="button" tabindex="0"><div class="wo-date"><b>${d.getDate()}</b><span>${d.toLocaleDateString(undefined, { month: "short" })}</span></div>
-    <div class="grow"><div class="wo-t">${esc(cardio ? w.activity : w.routine || "Workout")}</div><div class="tiny muted">${esc(sub)}${loc && !cardio ? " · " + esc(loc.icon + " " + loc.name) : ""}</div>
+    <div class="grow"><div class="wo-t">${esc(cardio ? w.activity : w.routine || "Workout")}</div><div class="tiny muted">${esc(sub)}${esc(extra)}${loc && !cardio ? " · " + esc(loc.icon + " " + loc.name) : ""}</div>
     <div class="row" style="gap:6px;margin-top:4px;flex-wrap:wrap">${(w.prs || []).length ? `<span class="badge">🏆 ${w.prs.length} record${w.prs.length > 1 ? "s" : ""}</span>` : ""}${cardio ? `<span class="badge green">Cardio</span>` : ""}${w.maxTest ? `<span class="badge blue">Max test</span>` : ""}${w._pending ? `<span class="badge blue">Not uploaded yet</span>` : ""}</div></div></div>`;
 }
 function bindCommon(v) {
@@ -637,6 +649,7 @@ function exportCsv() {
   const rows = [["date", "workout", "location", "exercise", "variation", "set", "type", "weight_lb", "reps_or_sec", "rpe", "est_1rm_lb"]];
   allWorkouts().slice().reverse().forEach(w => {
     if (w.kind === "cardio") { rows.push([w.date, w.activity, "", "Cardio", "", "", "cardio", "", w.minutes, "", ""]); return; }
+    if (w.cardio) rows.push([w.date, w.routine || "Workout", w.location ? locById(w.location).name : "", "Cardio", w.cardio.activity, "", "cardio", "", w.cardio.minutes, "", ""]);
     (w.exercises || []).forEach(e => { let n = 0; (e.sets || []).forEach(st => { const t = st.t || ""; rows.push([w.date, w.routine || "Workout", w.location ? locById(w.location).name : "", e.name, e.variation || "", t === "w" ? "W" : ++n, { "": "normal", w: "warm-up", d: "drop", f: "failure" }[t], num(st.w) || "", num(st.r), st.rpe || "", t === "w" ? "" : Math.round(e1rmS(st)) || ""]); }); });
   });
   const blob = new Blob([rows.map(r => r.map(q).join(",")).join("\n")], { type: "text/csv" }), name = `lift-log-${ymd(new Date())}.csv`;
@@ -746,7 +759,7 @@ function viewRoutines(v) {
   rs.forEach(r => h += `<div class="card"><div class="row"><div class="grow"><div class="ex-name">${esc(r.name)}</div><div class="tiny muted">${r.exercises.length} exercises · ${r.exercises.reduce((a, e) => a + num(e.sets), 0)} sets</div></div><button class="btn sm" data-edit="${esc(r.id)}">Edit</button></div>
     <div class="exlist" style="margin-bottom:12px">${r.exercises.map(e => `<div class="exline"><b>${e.superset ? "⛓ " : ""}${esc(keyOf(e.name, e.variation))}</b><span>${esc(e.sets)} × ${esc(e.reps)} · ${fmtRest(num(e.rest || 90))}</span></div>`).join("")}</div>
     <button class="btn primary block" data-start="${esc(r.id)}">Start</button></div>`);
-  h += `</div><div class="stack" style="margin-top:12px"><button class="btn block" data-new>New routine</button><button class="btn block" data-empty>Start an empty workout</button><button class="btn block" data-cardio>Log cardio</button><button class="btn block" data-iv="pick">⏱ Interval / HIIT timer</button></div>`;
+  h += `</div><div class="stack" style="margin-top:12px"><button class="btn block" data-new>New routine</button><button class="btn block" data-empty>Start an empty workout</button><button class="btn block" data-cardio>Start cardio</button><button class="btn block" data-iv="pick">⏱ Interval / HIIT timer</button></div>`;
   const P = prefs();
   h += `<h2>Alerts and warm-ups</h2><div class="card">${[["sound", "Beeps", "Countdown beeps at the end of rests and timers"], ["voice", "Spoken cues", "\"Rest over. Bench Press, set 3\" (great with AirPods)"], ["warn10", "10-second warning", "A heads-up before each rest ends"], ["warmup", "Warm-up set on each lift", "Adds a warm-up set at 50% of your max (or 60% of last time's top weight)"], ["awake", "Keep screen on", "Stops the screen sleeping during a workout. Not needed for rest alerts, and uses more battery."]].map(([k, t, d]) => `<div class="toggle ${P[k] ? "on" : ""}" data-pref="${k}" role="switch" aria-checked="${P[k]}" tabindex="0"><div><b>${t}</b><div class="tiny muted">${esc(d)}</div></div><span class="sw"></span></div>`).join("")}
     <div class="tiny muted" style="margin-top:8px">Beeps and spoken cues play while Lift Log is on screen. With the screen off, the notification setting below pings you when each rest ends.</div></div>`;
@@ -783,7 +796,7 @@ function closeSheet() { document.querySelectorAll(".sheet-bg").forEach(x => x.re
 
 function sheetPickWorkout() {
   const rs = routinesSorted();
-  sheet(`<h3>Start a workout</h3><div class="stack" style="margin-top:12px">${rs.map(r => `<button class="btn block" data-r="${esc(r.id)}">${esc(r.name)}</button>`).join("")}<button class="btn block" data-r="">Empty workout</button><button class="btn block" data-c>Log cardio</button><button class="btn block" data-x>Cancel</button></div>`, s => {
+  sheet(`<h3>Start a workout</h3><div class="stack" style="margin-top:12px">${rs.map(r => `<button class="btn block" data-r="${esc(r.id)}">${esc(r.name)}</button>`).join("")}<button class="btn block" data-r="">Empty workout</button><button class="btn block" data-c>Start cardio</button><button class="btn block" data-x>Cancel</button></div>`, s => {
     s.querySelectorAll("[data-r]").forEach(b => b.onclick = () => sheetStart(rs.find(r => r.id === b.dataset.r) || null));
     $("[data-c]", s).onclick = sheetCardio; $("[data-x]", s).onclick = closeSheet;
   });
@@ -813,14 +826,22 @@ function sheetStart(r) {
   sheet("", draw);
 }
 
+// The activity the schedule suggests (e.g. "Bike" for "Cardio: 30 min bike"), else a brisk walk.
+const cardioGuess = () => { const sched = scheduleFor(new Date()); return CARDIO.find(c => sched.toLowerCase().includes(c.split(" ")[0].toLowerCase())) || "Brisk walk"; };
+// Start a cardio timer, or a finished session logged by hand. The timer is the main choice; manual entry is folded away.
 function sheetCardio() {
-  const sched = scheduleFor(new Date()), guess = CARDIO.find(c => sched.toLowerCase().includes(c.split(" ")[0].toLowerCase())) || "Brisk walk";
-  sheet(`<h3>Log cardio</h3><div class="stack" style="margin-top:12px">
-    <div class="field"><label for="ca">Activity</label><select id="ca">${CARDIO.map(c => `<option ${c === guess ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
-    <div class="grid2"><div class="field"><label for="cm">Minutes</label><input id="cm" inputmode="numeric" value="30"></div><div class="field"><label for="cd">Miles (optional)</label><input id="cd" inputmode="decimal" placeholder="—"></div></div>
-    <div class="field"><label for="cdate">Date</label><input id="cdate" type="date" value="${ymd(new Date())}"></div>
-    <button class="btn primary block" id="csave">Save cardio</button><button class="btn block" id="cx">Cancel</button></div>`, s => {
+  const guess = cardioGuess();
+  sheet(`<h3>Cardio</h3>
+    <div class="field" style="margin-top:10px"><label for="ca">Activity</label><select id="ca">${CARDIO.map(c => `<option ${c === guess ? "selected" : ""}>${esc(c)}</option>`).join("")}</select></div>
+    <button class="btn primary block" id="cgo" style="margin-top:12px">▶ Start timer</button>
+    <div class="tiny muted" style="margin:6px 2px 0">Counts up while you train. Add weighted sets to the same workout any time.</div>
+    <details class="cv-log"><summary>Log a session you already did</summary>
+      <div class="grid2"><div class="field"><label for="cm">Minutes</label><input id="cm" inputmode="numeric" value="30"></div><div class="field"><label for="cd">Miles (optional)</label><input id="cd" inputmode="decimal" placeholder="—"></div></div>
+      <div class="field" style="margin-top:8px"><label for="cdate">Date</label><input id="cdate" type="date" value="${ymd(new Date())}"></div>
+      <button class="btn block" id="csave" style="margin-top:10px">Save session</button></details>
+    <button class="btn block" id="cx" style="margin-top:10px">Cancel</button>`, s => {
     $("#cx", s).onclick = closeSheet;
+    $("#cgo", s).onclick = () => { const act = $("#ca", s).value; closeSheet(); startWorkout(null, null, null, act); };
     $("#csave", s).onclick = () => {
       const min = num($("#cm", s).value); if (!min) { $("#cm", s).focus(); return; }
       const date = $("#cdate", s).value || ymd(new Date()), t = parseYmd(date).getTime() + 12 * 3600e3, isToday = date === ymd(new Date());
@@ -840,7 +861,7 @@ function sheetWorkout(id) {
       ${ff ? `<div class="fact" style="margin-bottom:12px"><div class="ico">${ff.ico}</div><div>That's about <b>${esc(ff.text)}</b>.</div></div>` : ""}
       ${(w.prs || []).length ? `<div class="stack" style="margin-bottom:12px">${w.prs.map(p => `<span class="badge">🏆 ${esc(p)}</span>`).join("")}</div>` : ""}
       ${(w.exercises || []).map(e => `<div style="margin:10px 0"><div class="ex-name" style="font-size:18px">${esc(e.name)}${e.variation ? ` <span class="ex-var">· ${esc(e.variation)}</span>` : ""}</div>${e.swappedFrom ? `<div class="swap">↺ instead of ${esc(e.swappedFrom)}</div>` : ""}${(() => { let n = 0; return (e.sets || []).map(s => `<div class="pr" style="padding:5px 0"><span class="muted">${s.t ? { w: "Warm-up", d: "Drop set", f: "To failure" }[s.t] : "Set " + (++n)}</span><b>${setText(e.name, s)}${s.rpe ? ` <span class="rpe-tag">RPE ${s.rpe}</span>` : ""}</b></div>`).join(""); })()}</div>`).join("")}`;
-  sheet(`<div class="kick">${d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}${w.location ? " · " + esc(locById(w.location).name) : ""}</div><h3>${esc(cardio ? w.activity : w.routine || "Workout")}</h3>${body}
+  sheet(`<div class="kick">${d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })}${w.location ? " · " + esc(locById(w.location).name) : ""}</div><h3>${esc(cardio ? w.activity : w.routine || "Workout")}</h3>${w.cardio && !cardio ? `<div class="pr"><span>Cardio</span><b>${esc(w.cardio.activity)} · ${w.cardio.minutes} min${w.cardio.distance ? ` · ${w.cardio.distance} mi` : ""}</b></div>` : ""}${body}
     ${w.notes ? `<div class="note" style="margin:8px 0">${esc(w.notes)}</div>` : ""}
     <div class="stack" style="margin-top:14px"><button class="btn primary block" id="cp">Copy for Obsidian</button>${cardio ? "" : `<button class="btn block" id="again">Repeat this workout</button>`}<button class="btn block danger" id="del">Delete</button><button class="btn block" id="x">Close</button></div>`, s => {
     $("#x", s).onclick = closeSheet;
@@ -909,7 +930,8 @@ function sheetRoutine(r) {
 
 // ───────────────────────── ACTIVE WORKOUT ─────────────────────────
 // r: routine (or null), loc: location, ladder: [[weight, reps, label]] for a max test
-function startWorkout(r, loc, ladder) {
+// cardio: an activity name to start its timer straight away (the "Start timer" choice in the cardio sheet).
+function startWorkout(r, loc, ladder, cardio) {
   unlockAudio();
   loc = loc || locById((S.config && S.config.lastLocation) || "gym");
   S.active = {
@@ -925,7 +947,35 @@ function startWorkout(r, loc, ladder) {
       return { name: sw, variation, swappedFrom: swapped ? e.name : "", rest: num(e.rest) || 90, target: `${e.sets} × ${e.reps}`, ss: !!e.superset, sets };
     }),
   };
+  if (cardio) S.active.cardio = { activity: cardio, ms: 0, run: Date.now(), miles: "" };
   saveActive(true); keepAwake(true); window.scrollTo(0, 0); render();
+}
+// Cardio timer. It's stored as milliseconds banked plus the time it was last started, so it keeps counting with the screen off.
+const cardioMs = c => c ? (c.ms || 0) + (c.run ? Date.now() - c.run : 0) : 0;
+// The saved cardio block: minutes rounded, at least 1 once it has run. null if there's no cardio.
+const cardioFinal = c => { const ms = cardioMs(c); return ms ? { activity: c.activity, minutes: Math.max(1, Math.round(ms / 60000)), distance: num(c.miles) || null } : null; };
+function addCardio(activity) {
+  if (S.active.cardio) { const el = $("#cardio"); if (el) el.scrollIntoView({ block: "center", behavior: "smooth" }); return; }
+  S.active.cardio = { activity, ms: 0, run: Date.now(), miles: "" };
+  saveActive(true); drawCardio();
+}
+// Redraws only the cardio card, so typing in the sets below isn't interrupted.
+function drawCardio() {
+  const box = $("#cardio"); if (!box) return;
+  const c = S.active && S.active.cardio;
+  if (!c) { box.innerHTML = ""; return; }
+  const running = !!c.run, ms = cardioMs(c);
+  box.innerHTML = `<section class="card cardio ${running ? "live" : ""}" aria-label="Cardio timer">
+    <select class="cv-sel" id="cvAct" aria-label="Cardio activity">${CARDIO.map(x => `<option ${x === c.activity ? "selected" : ""}>${esc(x)}</option>`).join("")}</select>
+    <div class="cv-time" id="cvT" role="timer">${mmss(ms / 1000)}</div>
+    <div class="cv-row"><button class="btn ${running ? "" : "good"}" id="cvGo">${running ? "⏸ Pause" : ms ? "▶ Resume" : "▶ Start"}</button><input class="in" id="cvMi" inputmode="decimal" placeholder="Miles" value="${esc(c.miles || "")}" aria-label="Miles (optional)"><button class="btn sm danger" id="cvRm">Remove</button></div>
+    <div class="tiny muted" style="margin-top:6px">${running ? "Running. Keeps counting with the screen off." : ms ? "Paused. Finish the workout to save the minutes." : "Tap Start when you begin."}</div>
+  </section>`;
+  $("#cvAct").onchange = e => { c.activity = e.target.value; saveActive(); };
+  $("#cvMi").oninput = e => { c.miles = e.target.value; saveActive(); };
+  $("#cvGo").onclick = () => { if (c.run) { c.ms = cardioMs(c); c.run = 0; } else c.run = Date.now(); saveActive(true); drawCardio(); };
+  const rm = $("#cvRm"); let armed = false;
+  rm.onclick = () => { if (!armed) { armed = true; rm.textContent = "Tap to remove"; rm.classList.add("primary"); return; } S.active.cardio = null; saveActive(true); drawCardio(); };
 }
 let clockT = null, restT = null;
 function renderActive() {
@@ -933,15 +983,17 @@ function renderActive() {
   app.innerHTML = `<div class="screen" id="scr"><div class="wrap">
     <div class="atop"><div class="grow"><div class="clock" id="clk">${mmss((Date.now() - A.startedAt) / 1000)}</div><div class="aname">${esc(A.routine)} · ${esc(loc.icon)} · <span id="cnt"></span></div></div>
       <button class="btn good" id="fin">Finish</button></div>
-    <div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" id="wut">🔥 5-min warm-up</button><button class="btn sm" id="ivt">⏱ Interval timer</button></div>
+    <div class="row" style="margin-top:10px;gap:8px;flex-wrap:wrap"><button class="btn sm" id="cvt">🏃 Cardio timer</button><button class="btn sm" id="wut">🔥 5-min warm-up</button><button class="btn sm" id="ivt">⏱ Interval timer</button></div>
+    <div id="cardio"></div>
     <div id="exs"></div>
     <div class="stack" style="margin-top:18px"><button class="btn block" id="addex">+ Add exercise</button>
       <div class="field"><label for="wnotes">Workout notes</label><input id="wnotes" value="${esc(A.notes)}" placeholder="How did it feel?"></div>
       <button class="btn block danger" id="discard">Discard workout</button></div>
   </div></div><div id="restbox"></div>`;
   const exs = $("#exs");
+  drawCardio();
   A.exercises.forEach((e, i) => exs.appendChild(exCard(e, i)));
-  if (!A.exercises.length) exs.innerHTML = `<div class="card empty" style="margin-top:14px"><b>Empty workout</b>Tap Add exercise to start logging.</div>`;
+  if (!A.exercises.length && !A.cardio) exs.innerHTML = `<div class="card empty" style="margin-top:14px"><b>Empty workout</b>Tap Add exercise to start logging.</div>`;
   updateCount();
   $("#fin").onclick = sheetFinish;
   $("#addex").onclick = () => sheetExercisePicker(n => { const prev = lastSetsFor(n); A.exercises.push({ name: n, variation: "", rest: 90, target: "", sets: Array.from({ length: prev ? Math.min(prev.length, 5) : 3 }, () => ({ w: "", r: "", done: false })) }); saveActive(); renderActive(); setTimeout(() => { const s = $("#scr"); s.scrollTop = s.scrollHeight; }, 50); }, loc.equip);
@@ -950,7 +1002,8 @@ function renderActive() {
   dis.onclick = () => { if (!armed) { armed = true; dis.textContent = "Tap again to throw this workout away"; dis.classList.add("primary"); return; } endActive(); toast("Workout discarded"); };
   $("#wut").onclick = () => sheetIntervals("warmup");
   $("#ivt").onclick = () => sheetIntervals();
-  clearInterval(clockT); clockT = setInterval(() => { const c = $("#clk"); if (!S.active || !c) return clearInterval(clockT); c.textContent = mmss((Date.now() - S.active.startedAt) / 1000); }, 1000);
+  $("#cvt").onclick = () => addCardio(cardioGuess());
+  clearInterval(clockT); clockT = setInterval(() => { const c = $("#clk"), ct = $("#cvT"); if (!S.active || !c) return clearInterval(clockT); c.textContent = mmss((Date.now() - S.active.startedAt) / 1000); if (ct && S.active.cardio) ct.textContent = mmss(cardioMs(S.active.cardio) / 1000); }, 1000);
   if (S.hold) drawHold(); else drawRest();
 }
 function refreshNotes() { document.querySelectorAll("[data-notebox]").forEach(b => { const k = b.dataset.notebox; if (b.contains(document.activeElement)) return; drawNote(b, k); }); }
@@ -1152,8 +1205,8 @@ function endActive() { pushCancel(); S.active = null; S.restEnd = 0; S.hold = nu
 
 function sheetFinish() {
   const A = S.active, all = A.exercises.flatMap(e => e.sets), done = all.filter(s => s.done && num(s.r));
-  if (!done.length) { sheet(`<h3>No sets logged yet</h3><p class="muted">Tick ✓ on each set as you finish it. A workout with no finished sets can't be saved.</p><div class="stack"><button class="btn primary block" id="x">Keep going</button><button class="btn block danger" id="d">Discard workout</button></div>`, s => { $("#x", s).onclick = closeSheet; $("#d", s).onclick = () => { closeSheet(); endActive(); }; }); return; }
-  sheet(`<h3>Finish workout?</h3><p class="muted">${done.length} of ${all.length} sets done.${all.length - done.length ? " Unticked sets won't be saved." : ""}</p><div class="stack"><button class="btn good block" id="ok">Finish and save</button><button class="btn block" id="x">Keep going</button></div>`, s => {
+  if (!done.length && !cardioMs(A.cardio)) { sheet(`<h3>No sets logged yet</h3><p class="muted">Tick ✓ on each set as you finish it. A workout with no finished sets can't be saved.</p><div class="stack"><button class="btn primary block" id="x">Keep going</button><button class="btn block danger" id="d">Discard workout</button></div>`, s => { $("#x", s).onclick = closeSheet; $("#d", s).onclick = () => { closeSheet(); endActive(); }; }); return; }
+  sheet(`<h3>Finish workout?</h3><p class="muted">${done.length ? `${done.length} of ${all.length} sets done.` : "No weighted sets."}${cardioMs(A.cardio) ? ` ${cardioFinal(A.cardio).minutes} min of ${esc(A.cardio.activity)}.` : ""}${all.length - done.length ? " Unticked sets won't be saved." : ""}</p><div class="stack"><button class="btn good block" id="ok">Finish and save</button><button class="btn block" id="x">Keep going</button></div>`, s => {
     $("#x", s).onclick = closeSheet;
     $("#ok", s).onclick = () => {
       closeSheet();
@@ -1171,14 +1224,18 @@ function sheetFinish() {
         if (had && top > before.w) prs.push(`${key} heaviest ${top} lb`);
         else if (had && bestE > before.e + .5) prs.push(`${key} ${bestSet.w}×${bestSet.r}`);
       });
-      const w = { id: A.id, kind: "strength", date: A.date, routine: A.routine, routineId: A.routineId, location: A.location || "", startedAt: A.startedAt, endedAt: ended, durationMin: Math.round((ended - A.startedAt) / 60000), exercises, volume: Math.round(volume), setsDone, prs, notes: A.notes || "", createdAt: ended, ...(A.maxTest ? { maxTest: A.maxTest } : {}) };
+      // Cardio only: saved as a cardio session, same shape as before. Weights plus cardio: a strength workout with a cardio block.
+      const cardio = cardioFinal(A.cardio), cardioOnly = !exercises.length;
+      const w = cardioOnly ? { id: A.id, kind: "cardio", date: A.date, activity: cardio.activity, minutes: cardio.minutes, distance: cardio.distance, location: A.location || "", startedAt: A.startedAt, endedAt: ended, volume: 0, setsDone: 0, prs: [], notes: A.notes || "", createdAt: ended }
+        : { id: A.id, kind: "strength", date: A.date, routine: A.routine, routineId: A.routineId, location: A.location || "", startedAt: A.startedAt, endedAt: ended, durationMin: Math.round((ended - A.startedAt) / 60000), exercises, volume: Math.round(volume), setsDone, prs, notes: A.notes || "", createdAt: ended, ...(cardio ? { cardio } : {}), ...(A.maxTest ? { maxTest: A.maxTest } : {}) };
       let newMax = null;
       if (A.maxTest) { const e = exercises.find(x => exKey(x) === A.maxTest) || exercises[0]; if (e) { const top = working(e.sets).filter(s => s.r >= 1).reduce((a, s) => s.w > a.w ? s : a, { w: 0 }); if (top.w) newMax = { key: A.maxTest, weight: top.w, reps: top.r }; } }
       const copied = copyHandoff(w);
       endActive();
       saveWorkout(w, () => {
         if (newMax) saveMax(newMax.key, newMax.weight, newMax.reps, w.date);
-        summary(w, copied, { lifeBefore, countBefore, newMax });
+        if (cardioOnly) copied.then(ok => toast(ok ? `${cardio.activity} saved and copied. Tick Workout in your daily note.` : `${cardio.activity} saved`));
+        else summary(w, copied, { lifeBefore, countBefore, newMax });
       });
     };
   });
